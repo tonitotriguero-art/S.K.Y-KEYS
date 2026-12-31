@@ -1,0 +1,17 @@
+name: Compilar SKY KEYS
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: choco install innosetup -y --no-progress
+      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" Installer\SkyKeys.iss'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkyKeys-Windows
+          path: |
+            build/SkyKeys_artefacts/Release/VST3
+            Installer/Output

@@ -1,115 +1,80 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "StateManager.h"
 
-SKY_KEYS_Dj_TonyAudioProcessor::SKY_KEYS_Dj_TonyAudioProcessor()
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
+juce::AudioProcessorValueTreeState::ParameterLayout SkyKeysProcessor::createLayout()
 {
-    formatManager.registerBasicFormats();
-    synth.clearSounds();
-    synth.clearVoices();
-    for (int i = 0; i < 32; ++i)
-        synth.addVoice(new juce::SamplerVoice());
-
-    const juce::String categories[] = {
-        "Keys", "Piano", "Electric Piano", "Rhodes", "Wurlitzer", "Organ",
-        "Bell", "Pluck", "Pad", "Synth", "Lead", "Texture", "Vintage", "Lo-Fi",
-        "Ambient", "Chords", "Mallet", "Acoustic", "Layer", "Experimental"
-    };
-    for (int i = 0; i < 500; ++i)
-        presetNames.add(categories[i % 20] + " " + juce::String(i + 1).paddedLeft('0', 3));
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    for (const auto& d : paramDefs())
+    {
+        const juce::String id (d.id);
+        const float step = (id == "octave" || id == "transpose") ? 1.0f : 0.0f;
+        layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, d.name,
+                    juce::NormalisableRange<float> (d.min, d.max, step, d.skew), d.def));
+    }
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "mono", 1 }, "Mono", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "fxon", 1 }, "Effects", true));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "ftype", 1 }, "Filter",
+                juce::StringArray { "Low Pass", "High Pass" }, 0));
+    return layout;
 }
 
-void SKY_KEYS_Dj_TonyAudioProcessor::prepareToPlay(double sampleRate, int)
+SkyKeysProcessor::SkyKeysProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
-    juce::ScopedLock sl(sampleLock);
-    synth.setCurrentPlaybackSampleRate(sampleRate);
+    for (auto& entry : ccMap) entry = -1;
 }
 
-void SKY_KEYS_Dj_TonyAudioProcessor::releaseResources() {}
+void SkyKeysProcessor::prepareToPlay (double sampleRate, int blockSize)
+{
+    engine.prepare (sampleRate);
+    effects.prepare ({ sampleRate, (juce::uint32) blockSize, 2 });
+}
 
-void SKY_KEYS_Dj_TonyAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
-                                                   juce::MidiBuffer& midi)
+void SkyKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
-    juce::ScopedLock sl(sampleLock);
-    synth.renderNextBlock(buffer, midi, 0, buffer.getNumSamples());
-}
+    keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
 
-bool SKY_KEYS_Dj_TonyAudioProcessor::loadSample(const juce::File& file)
-{
-    if (!file.existsAsFile())
-        return false;
-
-    std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(file));
-    if (reader == nullptr)
-        return false;
-
-    juce::ScopedLock sl(sampleLock);
-    synth.allNotesOff(0, false);
-    synth.clearSounds();
-
-    juce::BigInteger allNotes;
-    allNotes.setRange(0, 128, true);
-
-    auto* sound = new juce::SamplerSound(
-        file.getFileNameWithoutExtension(), *reader, allNotes,
-        60, 0.0, 0.1, 30.0);
-
-    synth.addSound(sound);
-    loadedSamplePath = file.getFullPathName();
-    return true;
-}
-
-juce::String SKY_KEYS_Dj_TonyAudioProcessor::getLoadedSampleName() const
-{
-    const juce::ScopedLock sl(sampleLock);
-    return loadedSamplePath.isEmpty() ? "No sample loaded"
-        : juce::File(loadedSamplePath).getFileName();
-}
-
-void SKY_KEYS_Dj_TonyAudioProcessor::setCurrentProgram(int index)
-{
-    currentPreset = juce::jlimit(0, 499, index);
-}
-
-juce::String SKY_KEYS_Dj_TonyAudioProcessor::getPresetName(int index) const
-{
-    return presetNames[juce::jlimit(0, presetNames.size() - 1, index)];
-}
-
-const juce::String SKY_KEYS_Dj_TonyAudioProcessor::getProgramName(int index)
-{
-    return getPresetName(index);
-}
-
-void SKY_KEYS_Dj_TonyAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
-{
-    juce::ValueTree state("SKYKEYS");
-    state.setProperty("samplePath", loadedSamplePath, nullptr);
-    state.setProperty("preset", currentPreset, nullptr);
-    if (auto xml = state.createXml())
-        copyXmlToBinary(*xml, destData);
-}
-
-void SKY_KEYS_Dj_TonyAudioProcessor::setStateInformation(const void* data, int size)
-{
-    if (auto xml = getXmlFromBinary(data, size))
+    for (const auto metadata : midi)
     {
-        auto state = juce::ValueTree::fromXml(*xml);
-        currentPreset = juce::jlimit(0, 499, (int) state.getProperty("preset", 0));
-        auto path = state.getProperty("samplePath").toString();
-        if (path.isNotEmpty())
-            loadSample(juce::File(path));
+        const auto m = metadata.getMessage();
+        if (! m.isController() || m.getControllerNumber() == 64 || m.getControllerNumber() >= 120) continue;
+        const auto cc = (size_t) m.getControllerNumber();
+        const int learnIndex = learning.exchange (-1);
+        if (learnIndex >= 0) ccMap[cc] = learnIndex;
+        const int target = ccMap[cc].load();
+        if (juce::isPositiveAndBelow (target, getParameters().size()))
+            getParameters()[target]->setValueNotifyingHost ((float) m.getControllerValue() / 127.0f);
     }
+
+    auto p = [this] (const char* id) { return state.getRawParameterValue (id)->load(); };
+    VoiceSettings s;
+    s.adsr = { p ("attack"), p ("decay"), p ("sustain"), p ("release") };
+    s.pitch = p ("pitch");
+    s.glide = p ("glide");
+    s.humanize = p ("humanize");
+    s.mono = p ("mono") > 0.5f;
+    s.transpose = juce::roundToInt (p ("octave")) * 12 + juce::roundToInt (p ("transpose"));
+
+    engine.process (buffer, midi, s);
+    effects.process (buffer, state);
 }
 
-juce::AudioProcessorEditor* SKY_KEYS_Dj_TonyAudioProcessor::createEditor()
+void SkyKeysProcessor::learn (const juce::String& id)
 {
-    return new SKY_KEYS_Dj_TonyAudioProcessorEditor(*this);
+    if (auto* p = state.getParameter (id)) learning = p->getParameterIndex();
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+void SkyKeysProcessor::forget (const juce::String& id)
 {
-    return new SKY_KEYS_Dj_TonyAudioProcessor();
+    if (auto* p = state.getParameter (id))
+        for (auto& entry : ccMap)
+            if (entry == p->getParameterIndex()) entry = -1;
 }
+
+void SkyKeysProcessor::getStateInformation (juce::MemoryBlock& data) { StateManager::save (*this, data); }
+void SkyKeysProcessor::setStateInformation (const void* data, int size) { StateManager::restore (*this, data, size); }
+juce::AudioProcessorEditor* SkyKeysProcessor::createEditor() { return new SkyKeysEditor (*this); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new SkyKeysProcessor(); }

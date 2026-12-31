@@ -1,22 +1,55 @@
 #pragma once
-#include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "BrowserComponent.h"
+#include "KeyboardComponent.h"
 
-class SKY_KEYS_Dj_TonyAudioProcessorEditor : public juce::AudioProcessorEditor
+struct SkyLook : public juce::LookAndFeel_V4
+{
+    SkyLook();
+    void drawRotarySlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
+};
+
+struct Knob : public juce::Slider
+{
+    Knob (SkyKeysProcessor&, const juce::String& paramID);
+    void mouseDown (const juce::MouseEvent&) override;
+    SkyKeysProcessor& processor;
+    juce::String id;
+    juce::Label label;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+class SkyContent : public juce::Component, private juce::Timer
 {
 public:
-    explicit SKY_KEYS_Dj_TonyAudioProcessorEditor(SKY_KEYS_Dj_TonyAudioProcessor&);
-    ~SKY_KEYS_Dj_TonyAudioProcessorEditor() override = default;
-    void paint(juce::Graphics&) override;
+    explicit SkyContent (SkyKeysProcessor&);
+    void paint (juce::Graphics&) override;
     void resized() override;
-
 private:
-    SKY_KEYS_Dj_TonyAudioProcessor& audioProcessor;
-    juce::Label logo, subtitle, sampleLabel, presetLabel;
-    juce::ComboBox presets;
-    juce::TextButton loadButton { "LOAD WAV SAMPLE" };
-    juce::TextButton previousButton { "<" }, nextButton { ">" };
+    void timerCallback() override;
+    SkyKeysProcessor& processor;
+    BrowserComponent browser;
+    KeyboardComponent keyboard;
+    juce::OwnedArray<Knob> knobs;
+    juce::TextButton previous { "<" }, next { ">" }, fav { "FAV" }, save { "SAVE" }, importButton { "IMPORTAR" },
+                     mono { "MONO" }, fx { "FX ON" };
+    juce::ComboBox filterType;
+    juce::Label title;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> monoAttachment, fxAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> filterAttachment;
     std::unique_ptr<juce::FileChooser> chooser;
+};
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SKY_KEYS_Dj_TonyAudioProcessorEditor)
+class SkyKeysEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget
+{
+public:
+    explicit SkyKeysEditor (SkyKeysProcessor&);
+    ~SkyKeysEditor() override { setLookAndFeel (nullptr); }
+    void resized() override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
+private:
+    SkyKeysProcessor& processor;
+    SkyLook look;
+    std::unique_ptr<SkyContent> content;
 };

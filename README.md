@@ -1,40 +1,30 @@
-# SKY KEYS Dj Tony — JUCE VST3 starter
+# SKY KEYS Dj Tony - Fase 1
 
-## What this starter contains
-- JUCE/CMake VST3 + Standalone project
-- Polyphonic JUCE sampler (32 voices)
-- WAV/AIFF/FLAC/OGG sample loading
-- 500 preset browser slots (placeholder names)
-- Basic state persistence for selected preset and loaded sample path
-- Original dark blue interface identity
+## Compilar en tu PC (Windows 10/11)
+Instala Visual Studio 2022 (carga "Desarrollo para el escritorio con C++"), CMake y Git. En esta carpeta:
 
-## Requirements
-- Windows 10/11 x64
-- Visual Studio 2022 with Desktop development with C++
-- CMake 3.22+
-- JUCE 7 or 8 checkout
+    cmake -B build -G "Visual Studio 17 2022" -A x64
+    cmake --build build --config Release
 
-## Configure and build
-Open a Developer PowerShell for VS 2022.
+VST3: build\SkyKeys_artefacts\Release\VST3\SKY KEYS Dj Tony.vst3
+Copialo (la carpeta completa) a C:\Program Files\Common Files\VST3
 
-1. Download/clone JUCE, for example to `C:\JUCE`.
-2. Configure:
-   `cmake -S . -B build -DJUCE_DIR=C:\JUCE\lib\cmake\JUCE`
-3. Build:
-   `cmake --build build --config Release`
-4. Find the VST3 under:
-   `build\SKY_KEYS_Dj_Tony_artefacts\Release\VST3\SKY KEYS Dj Tony.vst3`
+## Compilar sin PC potente (GitHub)
+Sube el contenido de esta carpeta a un repositorio (incluida la carpeta .github),
+entra en Actions y ejecuta "Compilar SKY KEYS". Descarga el artefacto SkyKeys-Windows.
 
-If CMake cannot find JUCE, check that JUCE_DIR points to the folder containing `JUCEConfig.cmake`.
+## Instalador
+Con Inno Setup 6, despues de compilar: abre Installer\SkyKeys.iss y pulsa Compile.
 
-## First test
-Open the Standalone build or load the VST3 in FL Studio. Press LOAD WAV SAMPLE, choose a WAV file, then play MIDI notes.
+## FL Studio
+Options > Manage plugins > Find installed plugins. Busca SKY KEYS Dj Tony en Instrumentos.
 
-## Important next development steps
-1. Replace placeholder preset names with a JSON manifest and real sample mappings.
-2. Add per-preset root note, key/velocity zones, loop points, tuning and gain.
-3. Move sample loading/state restoration off the audio thread and add robust thread-safe sample swapping before production use.
-4. Add effects (reverb, delay, chorus, EQ), modulation, filters, envelopes and a polished browser.
-5. Create original/licensed samples for all 500 presets. The 500 entries in this starter are slots, not finished sounds.
+## Samples
+Ruta: Documentos\SkyKeys\Samples\<Categoria>\<Nombre del preset>\
+Nombres: Piano_C3.wav, Piano_C3_v80.wav (capa hasta velocity 80), Pad_60.wav. C4 = nota MIDI 60.
+Los loops se leen del propio WAV. Sin samples, cada preset usa un sonido generado por codigo.
+Tambien puedes arrastrar WAV sobre la ventana (usa el instrumento standalone o el plugin).
 
-Only use samples you own or are licensed to distribute. Do not copy a commercial plugin's protected preset bank or branding.
+## Estado real
+- Los 500 presets son 500 configuraciones de parametros; los samples los pones tu.
+- MIDI Learn: clic derecho en una perilla y mueve un control.
